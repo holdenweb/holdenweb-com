@@ -89,6 +89,22 @@ dependencies = [
  # package, and podpack already depends on -too (login is core, ADR-0033).
  # Declaring the other one too installs both into one namespace; their classes
  # collide and login dies with AttributeError: 'User' object has no 'is_locked'.
+ #
+ # The floor stays at 5.6.2 deliberately, and this paragraph exists because
+ # 5.9 made it look as though it should move. 5.9 changed the default of
+ # SECURITY_LOGOUT_METHODS from ["GET", "POST"] to ["POST"]; the lock crossed
+ # that line on 2026-11-01 with nothing here to mark it, bluebar.html still
+ # offered Sign Out as a link, and /logout answered 405 and left the visitor
+ # signed in -- through r1.10.0, r1.11.0a1 and r1.12.0, because nothing
+ # clicked it. The fix posts a form instead, and that works on either side of
+ # the change: 5.8 allowed POST as well, and its logout view had no CSRF step
+ # at all. So nothing here depends on 5.9 and the floor has no reason to rise.
+ #
+ # What does turn on the version is the hardening. Below 5.9 a GET to /logout
+ # still signs a visitor out, which is the drive-by logout any third-party
+ # page can fire with an <img> tag -- the reason upstream made the change.
+ # Move the floor to >=5.9.0 if that is worth more than the resolve room; it
+ # would cost this deployment nothing today.
  "flask-security-too>=5.6.2",
  "argon2-cffi>=25.1.0",
  "alembic>=1.18.5",
