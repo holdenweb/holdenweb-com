@@ -82,6 +82,15 @@ p { margin: 0.7em 0; }
 }
 .bluebar .acct-menu a { display: block; padding: 7px 16px; color: var(--ink); font-size: 13px; }
 .bluebar .acct-menu a:hover { background: var(--soft); text-decoration: none; }
+/* Sign Out is a <form>/<button>, flask-security's /logout taking POST alone;
+   these put the button in the panel on the same terms as the links. */
+.bluebar .acct-menu form { margin: 0; }
+.bluebar .acct-menu button {
+  display: block; width: 100%; padding: 7px 16px; border: 0; background: none;
+  color: var(--ink); font-family: inherit; font-size: 13px; text-align: left;
+  cursor: pointer;
+}
+.bluebar .acct-menu button:hover { background: var(--soft); }
 .bluebar .acct-menu hr { height: 1px; margin: 6px 0; border: 0; background: var(--line); }
 
 /* ---- masthead --------------------------------------------------------- */

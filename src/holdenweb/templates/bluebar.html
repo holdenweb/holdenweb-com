@@ -10,7 +10,14 @@
                 <a href="#">Profile</a>
                 <a href="#">Settings</a>
                 <hr>
-                <a href="/logout">Sign Out</a>
+                {# A form, not a link: flask-security-too 5.9 registers /logout
+                   for POST alone, so a GET answers 405 and leaves the visitor
+                   signed in. No csrf_token is sent -- SECURITY_LOGOUT_CSRF is
+                   off, and the view then forces csrf_valid so that signing out
+                   cannot be refused. #}
+                <form action="/logout" method="post">
+                    <button type="submit">Sign Out</button>
+                </form>
             </div>
         </details>
     {% endif %}
