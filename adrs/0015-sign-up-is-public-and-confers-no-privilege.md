@@ -71,3 +71,45 @@ itself.
 **`SECURITY_LOGIN_WITHOUT_CONFIRMATION`**, to spare the deploy any risk of
 locking existing accounts out. Not taken: it makes the gate ornamental, which is
 worse than not having one, because it looks like a gate.
+
+---
+
+## Amendment, 2026-11-25: the gate is driven, not read off the config
+
+Everything above stands. What the Decision claims about the test does not,
+any longer, describe what stands behind the gate — and the record is amended
+rather than superseded because the decision has not changed, only the evidence
+for it.
+
+`assert app.config["SECURITY_CONFIRMABLE"] is True` was true when it was
+written and was never enough: it pins the setting, not the behaviour.
+`SECURITY_LOGIN_WITHOUT_CONFIRMATION` is a `setdefault` away in the factory and
+a line away in a deployment's `.env`, and either leaves that assertion green
+while `/register` hands out sessions again. The Alternatives section rejects
+that setting as a decision; it did not consider it arriving as a config key
+nothing checks, which is the same ornamental gate by a quieter route.
+
+`tests/test_signup_confirmation.py` now drives the flow instead. Registering
+leaves `confirmed_at` unset and yields no session; `/login` refuses the account
+and leaves none either; exactly one message goes out, to the address on the
+form; following its link confirms, after which the password works — so a
+refusal is the gate and not a broken login — and a token a stranger composes
+confirms nothing. The token is read out of the captured message, so the route
+tested is the one a registrant actually walks.
+
+**Falsified rather than asserted.** With `LOGIN_WITHOUT_CONFIRMATION` forced
+`True` in the test app, the config assertion above still passed while two of
+the new tests failed; with `CONFIRMABLE` forced `False`, four failed.
+
+**And a hazard this turned up.** The first version of those tests passed while
+`/register` was rejecting every registration for want of `password_confirm` —
+flask-security's `SECURITY_PASSWORD_CONFIRM_REQUIRED` defaults on. No account,
+no session, no mail: from outside, indistinguishable from a working gate. The
+helper now asserts the account exists, which is the only reason the suite
+cannot pass on a form that has stopped accepting registrations at all.
+
+**What is still unchecked by anything that runs.** The suite exercises the
+shipped `config/app.toml`, not a host's environment, so a deployment can still
+turn the gate off beneath it. `/config` on an operator session reports what the
+running site actually holds, and `operations.md` §12 is where the check belongs
+the day it is worth automating.
