@@ -252,7 +252,7 @@ POSTGRES = os.environ.get("HW_TEST_POSTGRES_URI")
     reason=(
         "needs a PostgreSQL to be meaningful -- pysqlite does not nest "
         "SAVEPOINT, so releasing one commits and this cannot fail on SQLite. "
-        "Run with HW_TEST_POSTGRES_URI=postgresql://localhost:5432/<scratch db>"
+        "Run with HW_TEST_POSTGRES_URI=postgresql+psycopg2://localhost:5432/<scratch db>"
     ),
 )
 def test_the_reservation_survives_a_rollback(monkeypatch, tmp_path):
@@ -602,3 +602,98 @@ def test_prune_grace_period_comes_from_the_confirmation_window(app):
 
     prune(app, "--delete")
     assert user_datastore.find_user(email="squatted@example.com") is None
+
+
+@pytest.mark.skipif(
+    not POSTGRES,
+    reason=(
+        "needs a PostgreSQL to be meaningful -- SQLite leaves foreign keys off "
+        "unless PRAGMA foreign_keys says otherwise, which flask-sqlalchemy does "
+        "not, so the RESTRICT this test is about cannot fire. Run with "
+        "HW_TEST_POSTGRES_URI=postgresql+psycopg2://localhost:5432/<scratch db>"
+    ),
+)
+def test_prune_abandons_the_whole_delete_when_lablog_holds_a_row(monkeypatch, tmp_path):
+    """The `except IntegrityError` branch, on the only engine that reaches it.
+
+    `podpack_lablog` puts `ON DELETE RESTRICT` on every `user.id` it
+    references, which is the backstop for a candidate the prune's own clauses
+    do not exclude: somebody who registered, never confirmed, holds no role,
+    has never signed in, and yet owns part of the lab record. The command has
+    to turn that into something an operator can read, and has to leave the
+    database alone -- a half-done prune is the one outcome nobody can reason
+    about afterwards.
+
+    The second row is the point of the test. Proving the refused row survives
+    proves nothing about the transaction; proving a perfectly deletable row
+    beside it *also* survives is what distinguishes "rolled back" from "stopped
+    when it got there".
+
+    Gated rather than written into the suite proper because SQLite ignores
+    foreign keys unless `PRAGMA foreign_keys` is set, and nothing sets it:
+    measured, a SQLite `--delete` deleted a lablog project's owner, left
+    `lablog_project.created_by_id` pointing at nothing, and reported success.
+    The same blind spot as `test_the_reservation_survives_a_rollback` above --
+    the engine the unit tests run on lacks the behaviour the code depends on.
+
+    Falsified by deleting the `except IntegrityError` clause from
+    `prune_unconfirmed`: the error escapes as a traceback, the command prints
+    no explanation, and the "nothing was deleted" assertion below goes red.
+    HW-0038.
+    """
+    from podpack_lablog.models import Project
+
+    monkeypatch.setenv("SECRET_KEY", "test-secret-key")
+    monkeypatch.setenv("SQLALCHEMY_DATABASE_URI", POSTGRES)
+    monkeypatch.setenv("SECURITY_PASSWORD_SALT", "test-password-salt")
+    monkeypatch.setenv("MAIL_PASSWORD", "test-mail-password")
+    app = create_app(
+        {"TESTING": True, "MAIL_BACKEND": "dummy"},
+        config_path=CONFIG,
+        data_root=tmp_path / "data",
+        log_root=tmp_path / "logs",
+    )
+    with app.app_context():
+        # Dropped first for the reason the savepoint test gives: this database
+        # outlives the process, so a run that died leaves its rows behind.
+        db.drop_all()
+        db.create_all()
+        try:
+            held = make_user(app, "lab-owner@example.com", age_days=40)
+            make_user(app, "squatted@example.com", age_days=40)
+            db.session.add(
+                Project(
+                    slug="demo",
+                    name="Demo",
+                    description="",
+                    home_directory="/srv/demo",
+                    created_by_id=held.id,
+                )
+            )
+            db.session.commit()
+
+            result = prune(app, "--delete")
+
+            assert result.exit_code != 0, result.output
+            # The command's own sentence, which only the except branch writes.
+            # Exit code alone does not discriminate: without the branch the
+            # IntegrityError still ends the run non-zero, and PostgreSQL still
+            # aborts the transaction, so nothing is deleted either way. What is
+            # lost is the explanation.
+            assert "nothing was deleted" in result.output
+            assert "fk_lablog_project_created_by_id_user" in result.output, (
+                "the IntegrityError reported was not the lablog RESTRICT"
+            )
+
+            db.session.rollback()
+            assert user_datastore.find_user(email="lab-owner@example.com") is not None
+            assert user_datastore.find_user(email="squatted@example.com") is not None, (
+                "the deletable row went, so the prune stopped part-way through "
+                "instead of rolling back"
+            )
+        finally:
+            # Before `drop_all`, and for the reason the savepoint test records:
+            # the reads above leave a transaction open, and on PostgreSQL
+            # `drop_all` takes its own connection and blocks on its locks.
+            db.session.remove()
+            db.drop_all()
