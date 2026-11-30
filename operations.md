@@ -734,6 +734,162 @@ back and the command names the row, rather than leaving a half-done prune.
 Deletion goes through the ORM, so `roles_users` rows go with the account instead
 of being orphaned.
 
+### Looking at the rows directly
+
+`prune-unconfirmed` above is the normal tool and needs none of this. These are
+for the questions it does not answer: what shape an attack had, which inbox was
+actually aimed at, and what the prune will do before it is deployed to run.
+
+Get a prompt, as §13 describes:
+
+```bash
+podman compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+**Then set the search path, before anything else.**
+`db-init/01-create-app-user.sh` gives the application role a schema of its own
+and points its `search_path` at it. `POSTGRES_USER` is not that role, so its
+own path is `"$user", public` and every unqualified `user` below fails --
+silently, with zero rows, if the query reads `information_schema` rather than
+the table:
+
+```sql
+SET search_path TO app, public;
+```
+
+A schema named there that does not exist is ignored, so this one line is right
+whichever answer query 1 gives.
+
+**1. Which schema holds the table, and has it a `create_datetime`?** Four rows
+is the healthy answer. Three means the column is missing -- a database stamped
+at the `150cf4618ef7` baseline predates the revision that creates it -- and
+then query 3 will not parse; order by `id` instead, which is insertion order.
+No rows at all means the table is not called `user` here, which is worth
+stopping on.
+
+```sql
+SELECT table_schema, column_name, data_type, is_nullable, column_default
+FROM information_schema.columns
+WHERE table_name = 'user'
+  AND column_name IN ('create_datetime', 'confirmed_at', 'last_login_at', 'login_count')
+ORDER BY table_schema, column_name;
+```
+
+**2. The tally.** `have_create_datetime` below `rows` means some rows carry no
+date, and the prune keeps every one of those.
+
+```sql
+SELECT count(*)                       AS rows,
+       count(create_datetime)         AS have_create_datetime,
+       count(confirmed_at)            AS confirmed,
+       count(*) - count(confirmed_at) AS unconfirmed,
+       min(create_datetime)           AS earliest,
+       max(create_datetime)           AS latest
+FROM "user";
+```
+
+**3. Every unconfirmed row, newest first.** `now() AT TIME ZONE 'UTC'` rather
+than `localtimestamp`, so the ages are right without depending on
+`config/postgresql.conf` having reached this host.
+
+```sql
+SELECT email,
+       create_datetime,
+       date_trunc('second', (now() AT TIME ZONE 'UTC') - create_datetime) AS age,
+       coalesce(login_count, 0) AS logins,
+       last_login_at
+FROM "user"
+WHERE confirmed_at IS NULL
+ORDER BY create_datetime DESC;
+```
+
+**4. The attack signature.** Groups the unconfirmed rows by the key the
+throttle itself uses -- plus-tags stripped, Gmail dots removed, `googlemail`
+folded onto `gmail` -- so any count above 1 is one inbox reached through
+several addresses, which is what being used as a mail cannon looks like. It is
+also, exactly, the set of rows the throttle would now collapse into one
+message.
+
+```sql
+WITH parts AS (
+    SELECT email, create_datetime,
+           split_part(lower(email), '@', 1) AS local,
+           split_part(lower(email), '@', 2) AS domain
+    FROM "user"
+    WHERE confirmed_at IS NULL
+), keyed AS (
+    SELECT email, create_datetime,
+           CASE WHEN domain IN ('gmail.com', 'googlemail.com')
+                THEN replace(split_part(local, '+', 1), '.', '') || '@gmail.com'
+                ELSE split_part(local, '+', 1) || '@' || domain
+           END AS recipient_key
+    FROM parts
+)
+SELECT recipient_key,
+       count(*)            AS rows,
+       min(create_datetime) AS first_seen,
+       max(create_datetime) AS last_seen,
+       array_agg(email ORDER BY create_datetime) AS addresses
+FROM keyed
+GROUP BY recipient_key
+HAVING count(*) > 1
+ORDER BY count(*) DESC, recipient_key;
+```
+
+**5. What refers to `user` on this host.** Run it before query 6: a host where
+`podpack_lablog` is not migrated has no `lablog_*` tables, and query 6 names
+them, so it would fail with `relation "lablog_project" does not exist`. Delete
+those four `EXISTS` lines if this query does not list them.
+
+```sql
+SELECT c.conrelid::regclass AS referencing_table,
+       a.attname            AS column_name,
+       CASE c.confdeltype WHEN 'r' THEN 'restrict' WHEN 'c' THEN 'cascade'
+                          WHEN 'n' THEN 'set null' WHEN 'a' THEN 'no action'
+                          ELSE c.confdeltype::text END AS on_delete
+FROM pg_constraint c
+JOIN unnest(c.conkey) AS k(attnum) ON true
+JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+WHERE c.contype = 'f' AND c.confrelid = '"user"'::regclass
+ORDER BY 1, 2;
+```
+
+**6. A dry run of the prune**, refusing in the same order the command does:
+grace window, then roles, then has-signed-in. The lablog branch is the one the
+command cannot report in advance -- it meets the `RESTRICT` at commit and rolls
+the whole prune back, so a single such row means `--delete` deletes nothing at
+all. Change the interval if `SECURITY_CONFIRM_EMAIL_WITHIN` is not its default.
+
+```sql
+WITH grace AS (
+    SELECT interval '2 days' AS window
+), looked_at AS (
+    SELECT u.id, u.email, u.create_datetime,
+           (u.create_datetime IS NULL
+            OR u.create_datetime > (now() AT TIME ZONE 'UTC') - g.window) AS in_grace,
+           (SELECT string_agg(r.name, ', ')
+              FROM roles_users ru JOIN role r ON r.id = ru.role_id
+             WHERE ru.user_id = u.id)                                      AS held_roles,
+           (u.last_login_at IS NOT NULL OR coalesce(u.login_count, 0) > 0) AS signed_in,
+           (EXISTS (SELECT 1 FROM lablog_project   p WHERE p.created_by_id   = u.id)
+         OR EXISTS (SELECT 1 FROM lablog_experiment e WHERE e.created_by_id   = u.id)
+         OR EXISTS (SELECT 1 FROM lablog_experiment e WHERE e.concluded_by_id = u.id)
+         OR EXISTS (SELECT 1 FROM lablog_entry      n WHERE n.author_id       = u.id))
+                                                                           AS lablog_holds_it
+    FROM "user" u CROSS JOIN grace g
+    WHERE u.confirmed_at IS NULL
+)
+SELECT email,
+       date_trunc('second', (now() AT TIME ZONE 'UTC') - create_datetime) AS unconfirmed_for,
+       CASE WHEN in_grace               THEN 'kept: still within the confirmation window'
+            WHEN held_roles IS NOT NULL THEN 'kept: holds ' || held_roles
+            WHEN signed_in              THEN 'kept: has signed in before'
+            WHEN lablog_holds_it        THEN 'ABORTS THE PRUNE: a lablog row refers to it'
+            ELSE 'would delete' END AS verdict
+FROM looked_at
+ORDER BY verdict, create_datetime;
+```
+
 ### If an attack is in progress
 
 The mail throttle is on by default and needs no intervention, and what it is

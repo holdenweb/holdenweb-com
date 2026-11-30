@@ -291,3 +291,31 @@ Rejected on reading HW-0014's own argument: that guard is about `send_mail`
 being reached only for an address that *has* an account, which is a narrower
 fact than "this address was mailed recently". Silence has a cost and the guard
 is per-setting, not blanket.
+
+---
+
+## Footnote, 2026-11-30: `password` is already nullable
+
+Two places above cost federated sign-in a podpack release it does not need.
+"Alternatives considered" has social-app-flask's pipeline making "rows violating
+podpack's `password` and `fs_uniquifier` `NOT NULL`", and the Strand 2 paragraph
+lists "a nullable `password`, which is a podpack release" among the things that
+strand would need. The `fs_uniquifier` half holds. The `password` half does not.
+
+`flask_security.models.fsqla.FsUserMixin` does declare
+`password = Column(String(255), nullable=False)`, which is what was read. But
+podpack imports `fsqla_v3` (`podpack/auth.py:33`), and `fsqla_v3.FsUserMixin`
+overrides it: `password = Column(String(255), nullable=True)`. The running
+model agrees -- `User.__table__.columns['password'].nullable` is `True` -- and
+so does this site's own schema, where revision `69b5755e12e0` creates the
+column `nullable=True`. Nothing needs changing for a user who has no password.
+
+So Strand 2 is cheaper than recorded: Authlib is still absent from `uv.lock`,
+and the linking policy still matters most, because a squat row plus
+`associate_by_email` is an account takeover. But the column is not in the way,
+and the claim that it was the largest hidden cost was simply wrong.
+
+**Read the mixin that is imported, not the one that defines the field first.**
+The `fsqla`/`fsqla_v2`/`fsqla_v3`/`fsqla_v4` chain exists so that each version
+can change the previous one's columns, which makes a grep for a column name
+answer with whichever version happens to come first in the results.
