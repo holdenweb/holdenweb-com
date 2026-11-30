@@ -244,6 +244,35 @@ NULL` in the query, the dry-run default, and the grace period being read off
 `SECURITY_CONFIRM_EMAIL_WITHIN` rather than hard-coded. Each one, disabled,
 turned its test red.
 
+**The lablog `RESTRICT` needed PostgreSQL too**, which makes the paragraph
+above a pattern rather than a coincidence. `podpack_lablog` puts
+`ON DELETE RESTRICT` on every `user.id` it references, and the prune turns the
+resulting `IntegrityError` into a `ClickException` naming the row, leaving the
+database untouched. SQLite cannot reach that branch at all: foreign keys are
+off unless `PRAGMA foreign_keys` says otherwise and nothing sets it, so a
+SQLite `--delete` deleted a lablog project's owner, left
+`lablog_project.created_by_id` pointing at nothing, and reported success —
+measured, which is how the gap was found.
+
+`test_prune_abandons_the_whole_delete_when_lablog_holds_a_row` therefore skips
+without `HW_TEST_POSTGRES_URI` as well. It seeds two prunable rows and holds
+only one of them with a lablog reference, because the refused row surviving
+says nothing about the transaction — the deletable row beside it surviving is
+what separates "rolled back" from "stopped when it got there".
+
+Falsified by deleting the `except IntegrityError` clause: red at
+`assert "nothing was deleted" in result.output`, and **not** at
+`assert result.exit_code != 0`, which the run passed on its way there. Without
+the branch the error still ends the run non-zero and PostgreSQL still aborts the
+transaction, so nothing is deleted either way; the only thing lost is the
+explanation, and only the output assertion sees it. An exit-code assertion
+added later would quietly stop testing anything, so the test says so in a
+comment.
+
+So HW-0027's split has now shown its edge twice in one change, at two different
+layers. The fast loop is still worth having; what it cannot check is anything
+whose mechanism is the serving engine's integrity enforcement.
+
 **One mechanism is deliberately untested, and it is recorded rather than
 quietly kept.** The deletion goes through the ORM rather than
 `DELETE FROM "user"` — though not for the reason first recorded here, which
