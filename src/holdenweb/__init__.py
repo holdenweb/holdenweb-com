@@ -26,6 +26,21 @@ from .views import site_app  # noqa: F401
 
 load_dotenv()
 
+THROTTLE_SETTINGS = {
+    "mail_per_recipient_window_seconds": "MAIL_THROTTLE_WINDOW_SECONDS",
+    "mail_per_recipient_window_max": "MAIL_THROTTLE_WINDOW_MAX",
+    "mail_recipient_cooldown_seconds": "MAIL_THROTTLE_COOLDOWN_SECONDS",
+    "mail_site_per_hour_max": "MAIL_THROTTLE_SITE_PER_HOUR_MAX",
+}
+"""Host-config key to app-config key, for the mail throttle.
+
+Two namings because they answer to different readers. The TOML keys say "per
+recipient" because an operator editing `[limits]` beside `max_upload_bytes`
+needs to know what the bound is *on*; the app-config keys carry a
+`MAIL_THROTTLE_` prefix because `app.config` is one flat namespace shared with
+Flask, flask-security and every app, and an unprefixed `WINDOW_MAX` there would
+belong to nobody."""
+
 basicConfig(format='%(filename)s: %(levelname)s: %(message)s')
 logger = getLogger(__name__)
 
@@ -119,6 +134,18 @@ def _wire(app: Flask) -> None:
     # when a message cannot be sent is the site's business: podpack neither
     # knows nor cares which mail server this is.
     app.config.setdefault('PODPACK_MAIL_UTIL_CLS', ReportingMailUtil)
+
+    # The mail throttle's numbers (HW-0038). From [limits] in the host config,
+    # which podpack has already loaded and which it reads by picking out only
+    # the keys it knows -- so these ride along in its section without it
+    # needing to learn them. `setdefault`, so a test's `config_overrides` still
+    # wins, and so a deployment whose app.toml predates this gets the defaults
+    # in `throttle.DEFAULTS` rather than running unthrottled, which is the
+    # state this whole change exists to leave behind.
+    limits = app.extensions["podpack"].host_config.get("limits", {})
+    for key, setting in THROTTLE_SETTINGS.items():
+        if key in limits:
+            app.config.setdefault(setting, limits[key])
 
     app.register_error_handler(404, _handle_404)
     # `flask --app holdenweb mail check` still works: podpack-mail's blueprint

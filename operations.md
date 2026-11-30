@@ -698,6 +698,67 @@ PY
 It is idempotent -- an account that already has a `confirmed_at` is not in the
 loop -- which is the only sense in which re-running it is safe.
 
+### Clearing out squatted addresses
+
+Registration creates the `user` row *before* the confirmation mail goes, so an
+address somebody else typed in leaves a row with `confirmed_at` unset. Because
+`user.email` is unique, that row stops the real owner ever registering it, and
+it keeps `/confirm` alive as a re-send aimed at that inbox. HW-0038 bounds the
+mail; it cannot unmake rows already there.
+
+List them -- this deletes nothing:
+
+```bash
+podman compose exec web flask --app holdenweb main prune-unconfirmed
+```
+
+It prints a line per row it would delete, with how long the address has gone
+unconfirmed, and a `keeping` line with the reason for every row it refuses: a
+confirmed account, one that holds a role, one that has ever signed in, or one
+still inside `SECURITY_CONFIRM_EMAIL_WITHIN` (two days), where the mailed link
+still works and the registrant may simply not have reached their inbox.
+
+Then, having read that list:
+
+```bash
+podman compose exec web flask --app holdenweb main prune-unconfirmed --delete
+```
+
+**Run it after the throttle is deployed, not before.** Deleting a squatted row
+frees the address -- which is the point -- but an attacker who is still active
+can squat it again just as easily as its owner can claim it.
+
+It refuses to delete a row `podpack_lablog` references, which puts
+`ON DELETE RESTRICT` on every `user.id` foreign key: the whole transaction rolls
+back and the command names the row, rather than leaving a half-done prune.
+Deletion goes through the ORM, so `roles_users` rows go with the account instead
+of being orphaned.
+
+### If an attack is in progress
+
+The mail throttle is on by default and needs no intervention, and what it is
+doing is on `/_status` under `apps.main.reported.mail_throttle`:
+`sent_last_hour`, `recipients_last_hour`, `at_cap_this_window` and
+`last_sent_at`. A flood shows as `at_cap_this_window` above zero with
+`sent_last_hour` at the ceiling.
+
+To tighten it without a release, the numbers are in `config/app.toml` under
+`[limits]` -- `mail_per_recipient_window_seconds`,
+`mail_per_recipient_window_max`, `mail_recipient_cooldown_seconds` and
+`mail_site_per_hour_max` -- and config is a mounted, restart-only change rather
+than a rebuild.
+
+To stop registrations outright, which needs no release either, add to the
+deployment's `.env`:
+
+```
+SECURITY_REGISTERABLE=False
+```
+
+That closes `/register`, and `/confirm` for any address with no row. It does
+**not** close `/reset`, which still mails registered and confirmed accounts --
+bounded by the throttle, and by nothing else.
+
 ## 13. Logs, disk, and reaching the database
 
 ```bash

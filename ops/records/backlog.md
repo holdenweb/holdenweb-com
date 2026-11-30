@@ -27,6 +27,7 @@ drift apart.
 | 9 | holdenweb-com | No log rotation for app logs (PostgreSQL's now rotates) | gap |
 | 10 | holdenweb-com | No maintenance page | gap |
 | 11 | holdenweb-com | Migrations have no tested downgrade | gap |
+| 44 | podpack | Every site that opens registration can be used to mail-bomb a third party; the throttle is holdenweb's local copy (HW-0038) | security |
 | 14 | podpack | `backup.sh`'s working-tree guard fails open — **fixed** | security |
 | 15 | podpack | `/_status` `stored_files` cannot see a directory — **fixed** | correctness |
 | 16 | podpack | Recreating the database leaves a site that can never migrate — **fixed** | operational |
@@ -1473,6 +1474,55 @@ comment page served as stored *is* this bug. What is live already carries
 placeholder nav, so this change on its own repairs the live links.
 
 ## Raised 2026-10-28, when production turned out to be running
+
+### 44. The mail throttle belongs in podpack, not in one site
+
+**Repo:** podpack
+
+*Evidence.* A third party was mail-bombed through holdenweb.com on 2026-11-30.
+`POST /register`, `POST /confirm` and `POST /reset` each turned one
+unauthenticated request into one message, and a grep of the whole estate for
+`limiter|ratelimit|throttle|cooldown|fail2ban|captcha|turnstile|limit_req`
+found no rate limiting of anything in any application or config file.
+
+**None of that is specific to this site.** podpack installs flask-security,
+defines the `user` model, and keeps `MAILING_FEATURES` by hand because it is the
+only layer that can see both what a site's login sends and what carries it
+(ADR-0041). `SECURITY_REGISTERABLE` defaults `False`, so each site opts in --
+and any site that does inherits this hole whole, with nothing in the framework
+to say so. podpack's `check_mail` already refuses to start a site whose login
+sends mail that nothing can carry; it has no equivalent question about mail that
+nothing bounds.
+
+*What holdenweb.com did instead.* HW-0038: a throttle keyed on the recipient, in
+its own `ReportingMailUtil` (the `mail_util_cls` podpack passes through), with
+the cap as a `UNIQUE (recipient_key, bucket, slot)` constraint so it holds at
+any worker count. `src/holdenweb/throttle.py`, `src/holdenweb/models.py` and the
+`mail_send_log` table.
+
+*Why it's local for now.* Deliberately (Steve, 2026-11-30): a framework API
+guessed from one example is a framework API guessed. One site has the problem
+today, and the shape of the setting -- per recipient, per site, or per
+transport -- is better decided with a second.
+
+*The trigger to watch for* is **a second podpack site taking registrations**.
+Then the throttle moves into podpack beside `check_mail` and `MAILING_FEATURES`,
+holdenweb.com deletes its local copy, and the version floor in its
+`pyproject.toml` records that it has -- the HW-0032 pattern, where the floor is
+the receipt. The table name is deliberately unprefixed (`mail_send_log`, not
+`main_mail_send_log`) so that move is an attribution change rather than a
+rename; `main`'s `needs_tables` names it meanwhile, which is what podpack's
+registry asks for in place of the prefix.
+
+*What podpack would need to decide on the way.* Where the numbers live
+(holdenweb put them in `[limits]`, which is podpack's own table); whether the
+bound is per site or per mail transport, since the transport is an app and two
+sites can share a provider's reputation without sharing a database; and whether
+`validate` is a framework hook at all, since refusing there is what keeps a
+flood cheap but also what leaks an outcome under
+`SECURITY_RETURN_GENERIC_RESPONSES`.
+
+---
 
 ### 43. Production is not monitored
 

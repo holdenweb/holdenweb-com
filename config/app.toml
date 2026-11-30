@@ -36,6 +36,23 @@ pool_pre_ping = true
 [limits]
 max_upload_bytes = 20971520
 
+# The mail throttle (HW-0038), keyed on the recipient rather than on the client
+# address: an attacker's IP rotates and the victim's inbox does not. Here rather
+# than in [apps.main] because this is site policy -- what a request to this site
+# may cost -- and `app_config()` would be read against `request.blueprint`,
+# which during POST /register is `security`, so it would answer {} in silence.
+#
+# One message per quarter of an hour is all any legitimate flow needs: a
+# registrant follows the link in the mail they just got. The cooldown spaces
+# sends out *within* a window, so raising window_max above 1 cannot deliver the
+# whole allowance in one second. The site cap is the one that bounds total
+# exposure rather than one victim's: per-recipient limits times unbounded
+# recipients is unbounded, and the mailbox being spent is Opalstack's.
+mail_per_recipient_window_seconds = 900
+mail_per_recipient_window_max = 1
+mail_recipient_cooldown_seconds = 300
+mail_site_per_hour_max = 200
+
 # Keyed by each app's own name -- its blueprint's -- not the import name above.
 [apps.pages]
 default_title = "Just another holdenweb note"
