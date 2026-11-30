@@ -246,11 +246,20 @@ turned its test red.
 
 **One mechanism is deliberately untested, and it is recorded rather than
 quietly kept.** The deletion goes through the ORM rather than
-`DELETE FROM "user"`, because `roles_users` carries no `ON DELETE` clause and a
-raw delete would orphan its rows. A test was written for exactly that — and
-passed with a raw delete substituted, because the role clause above already
-excludes every row that could have an association, so the orphan is
-unreachable from here. The test was deleted rather than kept as evidence of
+`DELETE FROM "user"` — though not for the reason first recorded here, which
+this paragraph now corrects. `roles_users.user_id` carries a foreign key with
+no `ON DELETE` clause, and `NO ACTION` refuses the delete rather than
+permitting a dangling row: on PostgreSQL a raw delete of a role-holder fails
+with `roles_users_user_id_fkey`, and an orphan cannot even be inserted. What
+the ORM buys is that SQLAlchemy clears the association first — measured as
+`DELETE FROM roles_users`, then `DELETE FROM user` — so it succeeds where raw
+SQL would be refused. The orphan is real only on SQLite, where foreign keys are
+off unless `PRAGMA foreign_keys` says otherwise and the suite does not say so.
+
+A test was written for exactly that — and passed with a raw delete
+substituted, because the role clause above already excludes every row that
+could have an association, so nothing this command deletes can orphan anything
+on either engine. The test was deleted rather than kept as evidence of
 something it could not see; the ORM delete stays as the safe default, so that
 relaxing the role clause does not also require remembering this. The comment in
 `views.py` says so.

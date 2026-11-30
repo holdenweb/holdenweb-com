@@ -247,15 +247,23 @@ def prune_unconfirmed(delete: bool, older_than: int | None) -> None:
     if not candidates:
         return
 
-    # Through the ORM, not DELETE FROM "user". `roles_users` carries no
-    # ON DELETE clause, so a raw delete would leave its rows pointing at a user
-    # that no longer exists -- though not from here today, because the role
-    # clause above already excludes every row that could have one. So this is
-    # the safe default rather than a fix for a reachable bug, and it is what
-    # keeps the clause above and this line independent: relax that clause and
-    # this one is already right. A test asserting the orphan rows was written,
-    # found to pass with a raw delete, and deleted rather than kept as evidence
-    # of something it could not see.
+    # Through the ORM, not DELETE FROM "user" -- but not for the reason first
+    # recorded here. `roles_users.user_id` has a foreign key with no ON DELETE
+    # clause, and NO ACTION refuses the delete rather than permitting a
+    # dangling row: on PostgreSQL a raw delete of a role-holder fails with
+    # roles_users_user_id_fkey, and an orphan cannot even be inserted.
+    # `db.session.delete` clears the association first -- measured as
+    # DELETE FROM roles_users, then DELETE FROM user -- so it succeeds where
+    # raw SQL would be refused. The orphan is real only on SQLite, where
+    # foreign keys are off unless PRAGMA foreign_keys says otherwise, which
+    # the suite does not.
+    #
+    # Unreachable from here on either engine: the role clause above excludes
+    # every row that could have an association. A test asserting the orphan
+    # rows was written, found to pass with a raw delete for that reason, and
+    # deleted rather than kept as evidence of something it could not see. The
+    # ORM delete stays as the safe default, so that relaxing the role clause
+    # does not also require remembering this.
     for user in candidates:
         db.session.delete(user)
     try:
