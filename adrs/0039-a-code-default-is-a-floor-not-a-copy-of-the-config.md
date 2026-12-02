@@ -112,3 +112,23 @@ that lacks it. See Context.
 **Report the full provenance of all four settings rather than a list of
 fallbacks.** More informative and less pointed. `unclaimed.tables` is the house
 precedent: list the findings, not the healthy cases.
+
+---
+
+## Addendum, 2026-12-02
+
+Consequences above says that `defaulted` reading `[]` "is what both deployments
+show". The field did not exist outside the working tree when that was written,
+so it was a claim about live hosts that nothing had run -- the failure HW-0025
+exists to catch, in a record accepted the same afternoon.
+
+It is true in the future tense, and derivable rather than observed:
+`config/app.toml` names all four settings on both deployments, so `[]` is what
+each will report once the code reaches it -- on a release and a rebuild, not a
+restart (podpack gotcha 15).
+
+An addendum rather than a correction in place, because the record was accepted
+and committed before this was noticed, and the template is explicit that an
+accepted record is not rewritten. A dated note leaves the over-claim and its
+correction both legible, which is more use than a file that has quietly always
+been right.
