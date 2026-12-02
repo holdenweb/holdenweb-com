@@ -51,7 +51,7 @@ max_upload_bytes = 20971520
 mail_per_recipient_window_seconds = 900
 mail_per_recipient_window_max = 1
 mail_recipient_cooldown_seconds = 300
-mail_site_per_hour_max = 200
+mail_site_per_hour_max = 20
 
 # Keyed by each app's own name -- its blueprint's -- not the import name above.
 [apps.pages]

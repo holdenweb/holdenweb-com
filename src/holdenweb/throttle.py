@@ -56,13 +56,25 @@ DEFAULTS: dict[str, int] = {
     "MAIL_THROTTLE_WINDOW_SECONDS": 900,
     "MAIL_THROTTLE_WINDOW_MAX": 1,
     "MAIL_THROTTLE_COOLDOWN_SECONDS": 300,
-    "MAIL_THROTTLE_SITE_PER_HOUR_MAX": 200,
+    "MAIL_THROTTLE_SITE_PER_HOUR_MAX": 10,
 }
 """What the throttle does when the host config says nothing.
 
 Defaults rather than required settings, so that a deployment whose `app.toml`
 predates this cannot silently run unthrottled -- which is the failure mode the
-whole change exists to remove."""
+whole change exists to remove. Required settings are not available even in
+principle: `app.toml` is the site's own file and not substrate-managed, so
+podpack has no way to deliver a new key to an existing deployment, and when
+this moves into the framework (HW-0038, podpack backlog 44) a required setting
+would turn every existing site's next upgrade into a boot failure.
+
+`MAIL_THROTTLE_SITE_PER_HOUR_MAX` is deliberately **below** anything a site
+would choose on purpose -- 10 against the 20 in this site's `[limits]`. Equal
+values would be the one combination that costs something: podpack ADR-0021
+recorded the trap already, that "an option left out is silently the driver's
+default rather than a considered one -- from inside the application the two are
+indistinguishable". A floor set under every considered value makes a lost
+config key show up in behaviour, and `report()` names it outright."""
 
 
 @dataclass(frozen=True)
@@ -207,7 +219,10 @@ def report() -> dict[str, Any]:
     finding out from your own site and finding out from a stranger, and a
     stranger is how this one was found out.
     """
+    from flask import current_app
+
     limits = _limits()
+    config = current_app.config
     now = naive_utcnow()
     since = now - timedelta(seconds=SITE_WINDOW_SECONDS)
     sent = db.session.scalar(
@@ -238,6 +253,13 @@ def report() -> dict[str, Any]:
         "recipients_last_hour": recipients or 0,
         "at_cap_this_window": at_cap or 0,
         "last_sent_at": last.isoformat() if last else None,
+        # Which of the four this deployment did not choose. podpack ADR-0021
+        # recorded the trap this closes: from inside the application a value
+        # the site chose and one the code supplied are indistinguishable, and
+        # they are not equally considered. A name here means a `[limits]` key
+        # that never arrived, or an `app.toml` predating the setting; an empty
+        # list is the healthy answer, and is what both deployments should show.
+        "defaulted": sorted(name for name in DEFAULTS if name not in config),
         # Per worker, and said so: a drop is counted where it happened, and
         # there is more than one process. The table-derived numbers above are
         # the ones to reason from.

@@ -454,6 +454,34 @@ def test_status_shows_a_flood_in_progress(operator_app):
     assert throttle_status["last_sent_at"] is not None
 
 
+def test_status_says_which_numbers_the_deployment_did_not_choose(operator_app):
+    """podpack ADR-0021's trap, closed where it can be seen: from inside the
+    application a value the site chose and one `DEFAULTS` supplied are
+    indistinguishable, and they are not equally considered. The floor sits
+    deliberately below any value a site would pick, so a deployment running on
+    it is a finding rather than a tuning -- a `[limits]` key that never
+    arrived, or an `app.toml` predating the setting.
+
+    Read through `/_status` rather than by calling `report()`, because the
+    wiring is half the claim: a report nothing publishes is not a report.
+
+    Falsified by hard-coding `"defaulted": []`, which satisfies the first
+    assertion and fails the second.
+    """
+    client = operator_app.test_client()
+
+    def defaulted():
+        shown = client.get("/_status").get_json()
+        return shown["apps"]["main"]["reported"]["mail_throttle"]["defaulted"]
+
+    # The shipped `config/app.toml` names all four, and both deployments
+    # should read this way.
+    assert defaulted() == []
+
+    operator_app.config.pop("MAIL_THROTTLE_SITE_PER_HOUR_MAX")
+    assert defaulted() == ["MAIL_THROTTLE_SITE_PER_HOUR_MAX"]
+
+
 def test_the_visitor_is_told_when_a_race_loses_at_the_send(signup, mailbox, monkeypatch):
     """The other message path: `validate` let it through and `reserve` refused.
 
