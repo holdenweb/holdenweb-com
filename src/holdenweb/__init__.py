@@ -92,6 +92,23 @@ def _wire(app: Flask) -> None:
     # answer only the admin predicate, and a confirmed non-admin reaches nothing
     # an anonymous visitor does not, bar its own name in the nav.
     # SECURITY_RECOVERABLE lets anyone reset their own password.
+    #
+    # What bounds them is the mail throttle, not the forms. Every message either
+    # one can produce passes `throttle.reserve` (HW-0038), and an over-budget
+    # request is refused by `permitted` before flask-security writes a user row
+    # at all; the site cap in `[limits]` was cut from 200 to 20 an hour on
+    # 2026-12-02, while both forms were being driven. That ceiling is why they
+    # can stay open: a bot can still post to them, but it cannot turn the posts
+    # into more than twenty messages an hour out of this mailbox, which is the
+    # thing that would spend the domain's sending reputation.
+    #
+    # The ceiling is site-wide, and that is what it costs. While an attacker is
+    # spending the hour's budget, an honest registration or reset returns 200
+    # and sends nothing, with nothing on screen to say why -- it shows up in
+    # /_status and nowhere else. Closing both forms removes the lever and the
+    # feature together, and HW-0015 wants sign-up public; a CAPTCHA in front of
+    # them is what lets the cap go back up, because it refuses requests before
+    # they reach the budget. ~/sites/altcha-plan.md, Phase 2.
     app.config.setdefault('SECURITY_REGISTERABLE', True)
     app.config.setdefault('SECURITY_CONFIRMABLE', True)
     app.config.setdefault('SECURITY_RECOVERABLE', True)
