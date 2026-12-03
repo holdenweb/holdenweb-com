@@ -27,6 +27,9 @@ def deployed(monkeypatch, tmp_path):
     monkeypatch.setenv("SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")
     monkeypatch.setenv("SECURITY_PASSWORD_SALT", "test-password-salt")
     monkeypatch.setenv("MAIL_PASSWORD", "test-mail-password")
+    # Declared by the altcha app, which [site] apps now lists: without it the
+    # site refuses to start, and these tests never get as far as mail.
+    monkeypatch.setenv("ALTCHA_HMAC_SECRET", "test-altcha-hmac-secret")
     monkeypatch.setenv("MAIL_USERNAME", "test-login")
     monkeypatch.setenv("MAIL_ADDRESS", "test-stag@example.test")
     monkeypatch.setenv("PODPACK_ENVIRONMENT", "production")

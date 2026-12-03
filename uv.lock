@@ -21,6 +21,15 @@ wheels = [
 ]
 
 [[package]]
+name = "altcha"
+version = "2.5.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a5/55/5b521ef529ff81cebee89c65e39b245595ef8666a6f22ab277502aaa33a3/altcha-2.5.0.tar.gz", hash = "sha256:36aa53274436858b52399955e2008517b27dc1cd5e989affe08e8674c3023463", size = 43565, upload-time = "2026-11-21T05:43:05.62Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/56/f9/c512126aa330e3410fc2baf34542a4e7ff0b0954bbafddef5ea9b924ea45/altcha-2.5.0-py3-none-any.whl", hash = "sha256:3358f8d7ff43ba8e038c759dc70c5a90659dd45c6892c8921301c33454622b58", size = 27084, upload-time = "2026-11-21T05:43:04.462Z" },
+]
+
+[[package]]
 name = "argon2-cffi"
 version = "25.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -546,6 +555,7 @@ dependencies = [
     { name = "flask" },
     { name = "flask-security-too" },
     { name = "podpack" },
+    { name = "podpack-altcha" },
     { name = "podpack-lablog" },
     { name = "podpack-mail" },
     { name = "podpack-notebooks" },
@@ -571,7 +581,8 @@ requires-dist = [
     { name = "argon2-cffi", specifier = ">=25.1.0" },
     { name = "flask", specifier = ">=2.3.3" },
     { name = "flask-security-too", specifier = ">=5.9" },
-    { name = "podpack", specifier = ">=0.10.1" },
+    { name = "podpack", specifier = ">=0.12.0" },
+    { name = "podpack-altcha", specifier = ">=0.1.1" },
     { name = "podpack-lablog", specifier = ">=0.2.0" },
     { name = "podpack-mail", specifier = ">=0.1.0" },
     { name = "podpack-notebooks", specifier = ">=0.1.1" },
@@ -932,7 +943,7 @@ wheels = [
 
 [[package]]
 name = "podpack"
-version = "0.11.0"
+version = "0.12.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -943,9 +954,23 @@ dependencies = [
     { name = "gunicorn" },
     { name = "psycopg2-binary" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4b/9d/ba5cac0f39b213120c9c98102322d52e7a298a538da3cb5196a74a5ef73a/podpack-0.11.0.tar.gz", hash = "sha256:5d2dedc4b4889400b1e5af83805f2f77a61a7294281eb925e80310c3e456d6f0", size = 167045, upload-time = "2026-11-19T12:49:35.699Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/41/98/39d13c2f285e9259a521ce0e7d8a3ba84793ad1c862813672b7cac851fbf/podpack-0.12.0.tar.gz", hash = "sha256:65d94db17b212be3f03be064d454b48a0cddc2ceac4211db09ae48c1cdd9cc37", size = 167388, upload-time = "2026-12-03T14:04:52.203Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/20/41/4532c67d7a1f3d3a51b6e59cba826a02639d811dfe2b9852d5c2c422ecdd/podpack-0.11.0-py3-none-any.whl", hash = "sha256:7a1f121bd44c88711533776d01c960c588b06f9cafbc7bc60005982e83191002", size = 169760, upload-time = "2026-11-19T12:49:34.31Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/2c/a099f254965118ca98137d3fd0bc9b621c22886a12fa28877fa2cf61a063/podpack-0.12.0-py3-none-any.whl", hash = "sha256:dee975f0cb4f103591a65bd11fc18673765d16b445099c67c4f70df8ec6ed7cd", size = 170317, upload-time = "2026-12-03T14:04:50.978Z" },
+]
+
+[[package]]
+name = "podpack-altcha"
+version = "0.1.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "altcha" },
+    { name = "flask" },
+    { name = "wtforms" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5f/e4/0fab70030afb8554e8dfb054f2e5908a9bb39000874c4ff88d59cf225321/podpack_altcha-0.1.1.tar.gz", hash = "sha256:e3b971003511cfd0bd3af0157a59a03233d9e3072c28a210fe41cb5458ef99a6", size = 57463, upload-time = "2026-12-03T13:56:39.028Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/8a/9226ac4aafb8560e0d4e0f9e8343622fcaf665e2004d52f3ca6324f967f7/podpack_altcha-0.1.1-py3-none-any.whl", hash = "sha256:d75e500f725a5bd467d12eae9aee893621566d932b6a6f7ab05783d2a138df9f", size = 61817, upload-time = "2026-12-03T13:56:38.059Z" },
 ]
 
 [[package]]

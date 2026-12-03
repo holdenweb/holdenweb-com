@@ -48,7 +48,16 @@ dependencies = [
  #           contents, so a dump cut off after it could stand VERIFIED.
  #           backup.sh asks the podpack inside the web image for the command,
  #           so backups get it at the first rebuild from this lock.
- "podpack>=0.10.1",
+ #   0.12.0  a site may name the classes login builds its register and
+ #           password-reset forms from (podpack ADR-0043), which is the whole
+ #           of how the ALTCHA field reaches those two forms. Below it
+ #           PODPACK_REGISTER_FORM and PODPACK_FORGOT_PASSWORD_FORM are keys
+ #           nothing reads: both forms render as flask-security ships them, so
+ #           every post is accepted exactly as before and the site is back to
+ #           the mail cap alone -- with nothing on screen, in a log or in
+ #           /_status to say the defence is missing. That silence is why this
+ #           is a floor and not a preference.
+ "podpack>=0.12.0",
  #
  # The apps, from PyPI since 2026-09-14. Each floor is the version carrying
  # something this deployment depends on, not merely the newest available:
@@ -75,12 +84,19 @@ dependencies = [
  #   lablog 0.1.0     the first release, behind its own `lablog` role. It
  #                    declares wtforms>=3.3.2, so taking it moved WTForms up
  #                    from 3.3.1.
+ #   altcha 0.1.1     the first release, and the only one published. Proof of
+ #                    work in front of /register and /reset, solved in the
+ #                    visitor's browser and verified in process -- no API call
+ #                    and no third party. It declares ALTCHA_HMAC_SECRET, so a
+ #                    deployment without that value in secrets.env refuses to
+ #                    boot (podpack ADR-0034); see operations.md.
  "podpack-pages>=0.3.0",
  "podpack-qrcode>=0.2.2",
  "podpack-pdf>=0.2.2",
  "podpack-notebooks>=0.1.1",
  "podpack-mail>=0.1.0",
  "podpack-lablog>=0.2.0",
+ "podpack-altcha>=0.1.1",
  "werkzeug (>=2.3.8)",
  "flask (>=2.3.3)",
  "python-dotenv (>=1.0.1,<2.0.0)",

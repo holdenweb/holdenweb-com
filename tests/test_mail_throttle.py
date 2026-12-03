@@ -24,6 +24,7 @@ import pytest
 from flask_security.mail_util import MailUtil
 from flask_security.utils import naive_utcnow
 
+from proof_of_work import solved
 from holdenweb import create_app, mail_util
 from holdenweb.models import MailSendLog
 from holdenweb.throttle import (
@@ -74,9 +75,21 @@ def mailbox(monkeypatch):
 
 
 def register(client, email, password=PASSWORD):
+    """A registration that gets as far as the throttle.
+
+    The `altcha` payload is not optional furniture: the proof of work runs
+    before flask-security writes anything, so a post without one is refused by
+    the form and never reaches the budget these tests are about. It would
+    leave every assertion below passing against a site that had sent no mail
+    for the wrong reason -- the trap this file's docstring names twice."""
     return client.post(
         "/register",
-        data={"email": email, "password": password, "password_confirm": password},
+        data={
+            "email": email,
+            "password": password,
+            "password_confirm": password,
+            "altcha": solved(client),
+        },
     )
 
 
@@ -325,7 +338,7 @@ def test_reset_shares_the_budget_with_register_and_confirm(signup, mailbox):
     db.session.commit()
     mailbox.clear()
 
-    client.post("/reset", data={"email": VICTIM})
+    client.post("/reset", data={"email": VICTIM, "altcha": solved(client)})
     assert mailbox == []
 
 
@@ -505,6 +518,7 @@ def test_the_visitor_is_told_when_a_race_loses_at_the_send(signup, mailbox, monk
             "email": "victim+1@gmail.com",
             "password": PASSWORD,
             "password_confirm": PASSWORD,
+            "altcha": solved(client),
         },
         follow_redirects=True,
     )

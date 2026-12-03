@@ -17,6 +17,7 @@ from flask import Flask, render_template
 import podpack
 from podpack.proxy import LOCAL, deployment_environment
 
+from .forms import GuardedForgotPasswordForm, GuardedRegisterForm
 from .mail_util import ReportingMailUtil
 
 # The registry looks for `site_app` at module level: this package is itself an
@@ -106,9 +107,17 @@ def _wire(app: Flask) -> None:
     # spending the hour's budget, an honest registration or reset returns 200
     # and sends nothing, with nothing on screen to say why -- it shows up in
     # /_status and nowhere else. Closing both forms removes the lever and the
-    # feature together, and HW-0015 wants sign-up public; a CAPTCHA in front of
-    # them is what lets the cap go back up, because it refuses requests before
-    # they reach the budget. ~/sites/altcha-plan.md, Phase 2.
+    # feature together, and HW-0015 wants sign-up public.
+    #
+    # So the refusal moved earlier instead: both forms now carry a proof of
+    # work (`forms.py`, wired below), which rejects an unsolved request before
+    # flask-security writes a user row or the throttle is asked for a slot.
+    # The cap is what makes that worth having rather than the other way round
+    # -- it is still the thing standing between a bot that can solve
+    # challenges and this mailbox's reputation -- but the budget is now spent
+    # on people. 20 an hour stays until the defence is live on both
+    # deployments; raising it after that is an edit to `[limits]` in the
+    # mounted app.toml and a restart, not a release.
     app.config.setdefault('SECURITY_REGISTERABLE', True)
     app.config.setdefault('SECURITY_CONFIRMABLE', True)
     app.config.setdefault('SECURITY_RECOVERABLE', True)
@@ -151,6 +160,21 @@ def _wire(app: Flask) -> None:
     # when a message cannot be sent is the site's business: podpack neither
     # knows nor cares which mail server this is.
     app.config.setdefault('PODPACK_MAIL_UTIL_CLS', ReportingMailUtil)
+
+    # The two forms login builds for the public pages (podpack ADR-0043), for
+    # the same reason as the class above: what this site asks of a stranger is
+    # the site's business, and podpack has no opinion about CAPTCHAs. Set by
+    # name, like everything else here, so a test's `config_overrides` can hand
+    # either view an unguarded form without the app being uninstalled.
+    #
+    # Nothing here checks that podpack_altcha is in `[site] apps`. The field
+    # handles that itself -- it accepts, and logs that it accepted without
+    # checking -- which is the only honest answer when there is nothing
+    # installed to verify against, and better than a form that refuses every
+    # visitor. The case that matters, the app installed without its secret, is
+    # a boot failure instead.
+    app.config.setdefault('PODPACK_REGISTER_FORM', GuardedRegisterForm)
+    app.config.setdefault('PODPACK_FORGOT_PASSWORD_FORM', GuardedForgotPasswordForm)
 
     # The mail throttle's numbers (HW-0038). From [limits] in the host config,
     # which podpack has already loaded and which it reads by picking out only

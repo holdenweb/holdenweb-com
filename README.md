@@ -19,7 +19,8 @@ podpack supplies the factory, the app registry and the migration wiring.
 | PDF booklet maker and page splitter at `/pdf/` | `podpack-pdf` |
 | lab log at `/lablog/`, for holders of the `lablog` role only (404 to everyone else signed in; no nav entry) | `podpack-lablog` |
 | login | `podpack` core (ADR-0033) |
-| mail, session policy | wired by this package's `init` (`_wire`) |
+| proof of work on `/register` and `/reset` (no page of its own) | `podpack-altcha`, on the two forms in `src/holdenweb/forms.py` |
+| mail, session policy, the forms login shows | wired by this package's `init` (`_wire`) |
 
 Content is served from a **single name space**: `/pages/<name>` searches the
 Markdown tree before the HTML tree, so a page's address never says which

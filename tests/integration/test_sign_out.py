@@ -85,6 +85,10 @@ def base_url(tmp_path_factory: pytest.TempPathFactory, playwright):
         SQLALCHEMY_DATABASE_URI=f"sqlite:///{tmp / 'site.db'}",
         SECURITY_PASSWORD_SALT="test-password-salt",
         MAIL_PASSWORD="test-mail-password",
+        # Declared by the altcha app, so the site will not boot without it.
+        # Nothing here posts to a guarded form -- this signs in, which is not
+        # one -- but the secret has to exist for the site to exist.
+        ALTCHA_HMAC_SECRET="test-altcha-hmac-secret",
     )
     restore = {name: os.environ.get(name) for name in settings}
     os.environ.update(settings)

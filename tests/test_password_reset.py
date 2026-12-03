@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import pytest
 from flask_security import hash_password
 
+from proof_of_work import solved
 from podpack import db
 from podpack.auth import user_datastore
 
@@ -61,21 +62,25 @@ def mail_is_broken(monkeypatch):
 def test_a_dead_mail_server_is_not_a_500(client, registered, mail_is_broken):
     """The whole point. A service problem the visitor cannot act on must not
     be handed to them as a traceback."""
-    response = client.post("/reset", data={"email": registered})
+    response = client.post("/reset", data={"email": registered, "altcha": solved(client)})
     assert response.status_code != 500
 
 
 def test_the_visitor_is_told_the_mail_failed(client, registered, mail_is_broken):
     """flask-security flashes its own "instructions have been sent" whatever
     happens, so without this somebody waits for an email that never left."""
-    response = client.post("/reset", data={"email": registered}, follow_redirects=True)
+    response = client.post(
+        "/reset",
+        data={"email": registered, "altcha": solved(client)},
+        follow_redirects=True,
+    )
     assert b"could not be sent" in response.data
 
 
 def test_the_failure_reaches_the_log(app, client, registered, mail_is_broken, caplog):
     """The operator's half: the visitor gets a sentence, the log gets the cause."""
     with caplog.at_level("ERROR"):
-        client.post("/reset", data={"email": registered})
+        client.post("/reset", data={"email": registered, "altcha": solved(client)})
     assert "could not send" in caplog.text
     assert "OSError" in caplog.text
 
@@ -87,7 +92,11 @@ def test_generic_responses_keep_the_failure_quiet(
     message would otherwise distinguish a registered address from an
     unregistered one -- the one thing this setting exists to prevent."""
     app.config["SECURITY_RETURN_GENERIC_RESPONSES"] = True
-    response = client.post("/reset", data={"email": registered}, follow_redirects=True)
+    response = client.post(
+        "/reset",
+        data={"email": registered, "altcha": solved(client)},
+        follow_redirects=True,
+    )
     assert response.status_code != 500
     assert b"could not be sent" not in response.data
 
@@ -95,6 +104,10 @@ def test_generic_responses_keep_the_failure_quiet(
 def test_a_working_send_says_nothing_about_failure(client, registered):
     """The control: with the dummy backend the tests use, nothing goes wrong
     and no apology is offered."""
-    response = client.post("/reset", data={"email": registered}, follow_redirects=True)
+    response = client.post(
+        "/reset",
+        data={"email": registered, "altcha": solved(client)},
+        follow_redirects=True,
+    )
     assert response.status_code != 500
     assert b"could not be sent" not in response.data

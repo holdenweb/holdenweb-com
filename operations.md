@@ -436,6 +436,7 @@ damage; the stray copy is what caused it.
 | Secret | Rotatable | What it costs |
 | --- | --- | --- |
 | `MAIL_PASSWORD` | freely | nothing; §8 |
+| `ALTCHA_HMAC_SECRET` | freely | challenges in flight stop verifying, so anyone mid-registration reloads the form and solves a new one. Nothing stored depends on it, and a rebuild is not needed — it reaches the app from `secrets.env` at boot |
 | `POSTGRES_PASSWORD` (superuser) | with care | `\password` on the live role, and edit `secrets.env` for a future rebuild; no restart — the app never uses it |
 | `POSTGRES_APP_PASSWORD` | with care | **also** update `SQLALCHEMY_DATABASE_URI`, which embeds it — the two disagreeing is a site that starts and cannot reach its data |
 | `SECRET_KEY` | technically | every session and every in-flight password-reset link is void; users are logged out |

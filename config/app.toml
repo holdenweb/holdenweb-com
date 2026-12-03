@@ -9,8 +9,10 @@ name = "holdenweb.com"
 # page claims `/`. pybooks and blog contribute the Python and Blog nav entries;
 # plain `podpack_pages` (at /pages) contributes none. Nor does lablog, on
 # purpose: every page it has 404s to anyone without the `lablog` role, so a nav
-# entry would advertise to the public a page they can only get a 404 from.
-apps = ["holdenweb", "podpack_pages.pybooks", "podpack_pages.blog", "podpack_notebooks", "podpack_pages", "podpack_qrcode", "podpack_pdf", "podpack_mail", "podpack_lablog"]
+# entry would advertise to the public a page they can only get a 404 from. Nor
+# does altcha, which has no page a visitor goes to: its one route mints a
+# challenge for a form that is already on screen.
+apps = ["holdenweb", "podpack_pages.pybooks", "podpack_pages.blog", "podpack_notebooks", "podpack_pages", "podpack_qrcode", "podpack_pdf", "podpack_mail", "podpack_lablog", "podpack_altcha"]
 
 # No `secrets` list any more. The one secret it named, MAIL_PASSWORD, is
 # declared by podpack-mail itself (`needs_secrets`), so podpack still refuses
@@ -83,3 +85,27 @@ sender_name = "Holden Web"
 # lablog 0.1.0 does not depend on the tzdata package.
 [apps.lablog]
 timezone = "Europe/London"
+
+# Proof of work in front of /register and /reset (src/holdenweb/forms.py). The
+# secret that signs the challenges is ALTCHA_HMAC_SECRET, in each deployment's
+# secrets.env rather than here, and the app declares it -- so a host without it
+# refuses to boot rather than minting unsigned challenges and then refusing
+# every honest visitor.
+#
+# `cost` repeats the app's own default of 2500, which normally earns the
+# objection HW-0039 records: two numbers that read alike whether chosen or
+# defaulted. It is here anyway, for that record's own reason for keeping
+# mail_site_per_hour_max -- this is the dial to reach for mid-attack, and in a
+# mounted file it is an edit and a restart where in the image it would be a
+# release and a rebuild (podpack gotcha 15). What makes the duplication safe
+# here is that HW-0039's trap needs a *weakening* to hide in: losing this key
+# leaves the cost at the measured value rather than under it, and /_status
+# reports whatever is in force either way.
+#
+# 2500 came from driving the real widget in a real browser, seven solves at
+# each of three costs: below about 2500 the widget's own half-second
+# "verifying" pause swallows the whole solve, so a lower cost buys the visitor
+# nothing and costs an attacker less. `expires` is left to the app -- twenty
+# minutes, and not a number anyone reaches for in an incident.
+[apps.altcha]
+cost = 2500

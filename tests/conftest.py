@@ -1,7 +1,9 @@
 """Fixtures building the real site: the shipped config file, all apps installed.
 
 `config_path` points at the repository's own `config/app.toml`, so the tests
-exercise the configuration that ships rather than a parallel copy of it.
+exercise the configuration that ships rather than a parallel copy of it. There
+is one deliberate exception, the proof-of-work cost, and `proof_of_work.CHEAP`
+says why.
 """
 
 from pathlib import Path
@@ -9,6 +11,7 @@ from typing import Any
 
 import pytest
 from flask.testing import FlaskClient
+from proof_of_work import CHEAP, cheapen
 from werkzeug.test import TestResponse
 
 from holdenweb import create_app
@@ -56,10 +59,25 @@ def app(monkeypatch, tmp_path):
     yield from _build(monkeypatch, tmp_path)
 
 
-def _build(monkeypatch, tmp_path, **overrides):
+@pytest.fixture
+def shipped_app(monkeypatch, tmp_path):
+    """The site with the proof of work at the cost it really runs at.
+
+    For the one test that is about that number. Everything else takes `app`
+    and the cheap cost; see `CHEAP`."""
+    yield from _build(monkeypatch, tmp_path, altcha_cost=None)
+
+
+def _build(monkeypatch, tmp_path, altcha_cost=CHEAP, **overrides):
     monkeypatch.setenv("SECRET_KEY", "test-secret-key")
     monkeypatch.setenv("SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")
     monkeypatch.setenv("SECURITY_PASSWORD_SALT", "test-password-salt")
+    # The altcha app declares this, so the site will not boot without it. A
+    # challenge is signed with it and verified against it inside this process,
+    # so any value works here as long as it is the same one throughout -- and
+    # the app refuses to start on an empty or whitespace one, which is the
+    # failure this would otherwise hide.
+    monkeypatch.setenv("ALTCHA_HMAC_SECRET", "test-altcha-hmac-secret")
     # podpack-mail declares this one, so podpack requires it at boot. It used
     # to arrive without being asked for: `load_dotenv()` in the package pulled
     # it out of a developer's `.env`, and the suite passed because of a file it
@@ -77,6 +95,8 @@ def _build(monkeypatch, tmp_path, **overrides):
         **overrides,
     )
     app.test_client_class = OwnContextClient
+    if altcha_cost is not None:
+        cheapen(app, altcha_cost)
     with app.app_context():
         db.create_all()
         yield app

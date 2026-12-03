@@ -20,6 +20,7 @@ import re
 import pytest
 from flask_security.mail_util import MailUtil
 
+from proof_of_work import solved
 from podpack.auth import user_datastore
 
 NEWCOMER = "newcomer@example.com"
@@ -73,7 +74,16 @@ def register(app, client, email=NEWCOMER, password=PASSWORD):
     """
     response = client.post(
         "/register",
-        data={"email": email, "password": password, "password_confirm": password},
+        data={
+            "email": email,
+            "password": password,
+            "password_confirm": password,
+            # Proof of work, solved per post. The assertion below is what
+            # makes this safe to add: a payload that stopped verifying would
+            # re-render the form, create no account, and fail here rather
+            # than quietly turning these tests into tests of nothing.
+            "altcha": solved(client),
+        },
     )
     with app.app_context():
         user = user_datastore.find_user(email=email)
