@@ -22,6 +22,8 @@ import pathlib
 import re
 import sys
 
+import webfonts
+
 HERE = pathlib.Path(__file__).resolve().parent
 SOURCE = HERE / "rebuild.md"
 
@@ -190,9 +192,7 @@ def render(text: str) -> str:
 # renders perfectly. Every copy button was inert for exactly that reason.
 TEMPLATE = r"""<meta charset="utf-8">
 <title>Rebuild Checklist</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+__FONTS__
 <style>
 :root {
   --paper:#F1F3F2; --surface:#FBFCFB; --sunk:#E8EBE9; --ink:#111917;
@@ -389,7 +389,18 @@ __BODY__
 def main() -> None:
     if not SOURCE.is_file():
         sys.exit(f"no such file: {SOURCE}")
-    sys.stdout.write(TEMPLATE.replace("__BODY__", render(SOURCE.read_text())))
+    # The fonts go in as bytes, not as a link to Google -- ops/webfonts.py
+    # says why, and the three <link> lines it replaced are in the history.
+    fonts = webfonts.embed(
+        webfonts.SANS,          # body, and h3
+        webfonts.mono(400),     # code, .record, .tag, .host, the forms
+        webfonts.mono(500),     # th
+        webfonts.SERIF,         # h1 and h2, at 400 and 500
+    )
+    page = (TEMPLATE
+            .replace("__FONTS__", fonts)
+            .replace("__BODY__", render(SOURCE.read_text())))
+    sys.stdout.write(page)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,9 @@ fix). Edit messages.json, re-run this, commit both outputs.
 
     ./ops/build-messages.py
 
-No dependencies beyond the standard library.
+No dependencies beyond the standard library, and nothing off this machine:
+the page's fonts come from ops/webfonts.py and ops/fonts/ rather than a link
+to Google, so neither building the page nor reading it needs a network.
 """
 from __future__ import annotations
 
@@ -17,6 +19,8 @@ import pathlib
 import re
 from collections import Counter
 from datetime import date
+
+import webfonts
 
 HERE = pathlib.Path(__file__).resolve().parent
 DATA = HERE / "messages.json"
@@ -99,8 +103,7 @@ def build_md(entries: list[dict]) -> str:
 
 
 TEMPLATE = r"""<title>The 3am Almanac</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+__FONTS__
 <style>
 :root{
   --bg:#eef1f4; --surface:#ffffff; --surface-2:#f6f8fb; --ink:#172029; --muted:#5c6672;
@@ -338,7 +341,17 @@ buildFilters(); render(); q.focus({preventScroll:true});
 
 def build_html(entries: list[dict]) -> str:
     meta = {"count": len(entries), "updated": date.today().isoformat()}
+    # The fonts go in as bytes, not as a link to Google. This page is also
+    # published as a single file (operations.md section 19), so a sibling
+    # directory of woff2 would not reach the copy anyone actually reads.
+    fonts = webfonts.embed(
+        webfonts.SANS,          # body at 400, headings and bold at 600-700
+        webfonts.mono(400),     # .mono spans, the search placeholder
+        webfonts.mono(500),     # the search box, .src, .msg
+        webfonts.mono(600),     # the keyboard hint beside the search box
+    )
     return (TEMPLATE
+            .replace("__FONTS__", fonts)
             .replace("__DATA__", json.dumps(entries, ensure_ascii=False))
             .replace("__META__", json.dumps(meta))
             .replace("__LAYERS__", json.dumps(LAYERS)))
