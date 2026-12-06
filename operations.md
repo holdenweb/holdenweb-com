@@ -699,6 +699,54 @@ PY
 It is idempotent -- an account that already has a `confirmed_at` is not in the
 loop -- which is the only sense in which re-running it is safe.
 
+### Seeing who is waiting to confirm
+
+There is no queue table. The registration queue *is* the `user` rows whose
+`confirmed_at` is unset -- `/register` writes the row before the confirmation
+mail goes, so everyone who has registered and not yet followed their link is
+sitting in `user`, indistinguishable by schema from the squatted addresses the
+next section is about.
+
+`prune-unconfirmed` is the tool for reading it, because listing is what it does
+unless `--delete` is passed:
+
+```bash
+podman compose exec web flask --app holdenweb main prune-unconfirmed
+```
+
+That is the whole queue, in two kinds of line. **But the newest registrations --
+which is what "currently in the queue" usually means -- come out without a
+date**, as `keeping <address>: still within the confirmation window`: inside the
+grace period the command's business is to refuse them, not to date them. Drop
+the window to nothing and every row prints with its age instead. Listing is
+still the default, so this deletes nothing either:
+
+```bash
+podman compose exec web flask --app holdenweb main prune-unconfirmed --older-than 0
+```
+
+✅ Run on the laptop while writing this (2026-12-06), through the test suite's
+CLI runner rather than a container: a row registered minutes before said
+`keeping ... still within the confirmation window` under the default, and
+`would delete ... (unconfirmed for 0d)` under `--older-than 0`, which left the
+row in place and ended `Nothing deleted.` ⚠️ Not yet run through `podman
+compose exec` on opal17.
+
+The ages it prints are whole days, so anything under twenty-four hours reads
+`0d` -- which is most of a queue worth asking about. For timestamps, go to the
+rows: query 3 of *Looking at the rows directly*, below, is this same question
+with a `create_datetime` and an age truncated to the second, and it needs
+nothing deployed.
+
+That matters because `prune-unconfirmed` arrived in `r1.12.2`, and an older
+deployment answers `Error: No such command 'prune-unconfirmed'.` What
+production is running, asked of the container rather than of `/_status`, which
+would need an authenticated request:
+
+```bash
+podman compose exec -T web printenv PODPACK_BUILD_COMMIT
+```
+
 ### Clearing out squatted addresses
 
 Registration creates the `user` row *before* the confirmation mail goes, so an
