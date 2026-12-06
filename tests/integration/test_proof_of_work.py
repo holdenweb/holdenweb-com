@@ -40,22 +40,6 @@ CONFIG = SITE_ROOT / "config" / "app.toml"
 NEWCOMER = "browser-check@example.com"
 PASSWORD = "a-long-enough-password"
 
-ALREADY_OFF_SITE = frozenset({"fonts.googleapis.com", "fonts.gstatic.com"})
-"""Hosts this site's chrome already reaches, before any of this was added.
-
-`base.html` loads Cabin from Google Fonts, so a page a stranger is on has
-always made one request off this origin. That is not this change's doing and
-not this test's to settle; what the test is for is that *the proof of work*
-adds nothing to the list. Pinning the set rather than waiving the check is
-what keeps that true: a widget release that reached for a CDN would put a new
-host here and fail, which a blanket "no third party" could not do without
-failing today.
-
-`fonts.gstatic.com` is where the stylesheet from the first host points for the
-font files themselves. It appears only when that stylesheet actually loads,
-which on a laptop with no network -- or in CI -- it does not; it is listed
-because the test should not care which of those a run gets.
-"""
 
 
 @pytest.fixture(scope="session")
@@ -159,26 +143,29 @@ def test_a_browser_solves_the_challenge_and_the_form_is_accepted(
     browser's log and nowhere else.
     """
     problems: list[str] = []
+    logged: list[str] = []
     fetched: list[str] = []
 
     def note_console(message) -> None:
-        """Console errors, minus the ones the site's own fonts produce.
+        """Console errors, collected for the message and not asserted on.
 
         A subresource that will not load logs `Failed to load resource` with
-        no URL in its text -- the address is in `location`. Without this
-        filter the test fails whenever Google Fonts is slow or absent, which
-        is a property of the network and not of anything here.
+        no URL in its text, and werkzeug's threaded development server closes
+        a keep-alive connection often enough -- once in six runs, measured --
+        that asserting on this would make the suite flaky about something
+        that is not the site's. Every failure it would have caught is caught
+        by the payload or by `problems` below, and when one of those fires
+        this is what says why.
         """
-        if message.type != "error":
-            return
-        where = urlsplit((message.location or {}).get("url", "")).netloc
-        if where not in ALREADY_OFF_SITE:
-            problems.append(f"{message.type}: {message.text}")
+        if message.type == "error":
+            where = (message.location or {}).get("url", "")
+            logged.append(f"{message.text} ({where})" if where else message.text)
 
     def note_page_error(error) -> None:
         """An uncaught exception, which is the failure this module exists for:
         a bundle that does not parse, or throws on load, leaves a page that
-        renders perfectly and a widget that will never produce a payload."""
+        renders perfectly and a widget that will never produce a payload. Not
+        flaky, and never anything but this site's own code."""
         problems.append(f"uncaught: {error}")
 
     def note_request(request) -> None:
@@ -210,13 +197,14 @@ def test_a_browser_solves_the_challenge_and_the_form_is_accepted(
     assert "altcha" in body, (
         "the browser posted no `altcha` field: the widget is not on the form, "
         "its name no longer matches, or its script never ran. Fields sent: "
-        f"{sorted(body)}. Page errors: {problems or 'none'}"
+        f"{sorted(body)}. Page errors: {problems or 'none'}. "
+        f"Console: {logged or 'none'}"
     )
     payload = body["altcha"][0]
     assert len(payload) > 100, (
         f"the `altcha` field was {len(payload)} characters, which is not a "
         "solved challenge. The script did not run, or ran and failed -- "
-        f"console errors: {problems or 'none'}"
+        f"page errors: {problems or 'none'}, console: {logged or 'none'}"
     )
 
     # And the server agreed. flask-security answers 200 to a refused
@@ -231,21 +219,28 @@ def test_a_browser_solves_the_challenge_and_the_form_is_accepted(
             "server, so the solve itself is what the guard rejected"
         )
 
-    assert not problems, f"the page logged errors: {problems}"
+    assert not problems, f"the page threw: {problems}"
 
-    # Self-hosted, which is the claim this app makes in place of a CAPTCHA
-    # service. `blob:` is the widget building its own hashing worker, and
-    # ALREADY_OFF_SITE is what this page reached for before any of this.
+    # Nothing leaves this origin. `blob:` is the widget building its own
+    # hashing worker.
+    #
+    # This assertion was written with an exception in it, because the first
+    # run failed on `fonts.googleapis.com`: base.html linked Google's
+    # stylesheet, so a stranger on this form had always made a request to
+    # Google before the page was drawn. Cabin is served from
+    # static/fonts/ now, the exception is gone, and the rule is the simple
+    # one again -- which is the version that can still fail if a widget
+    # release reaches for a CDN, or if anything else on the page starts
+    # calling home.
     strangers = sorted(
         {
             urlsplit(url).netloc
             for url in fetched
             if not url.startswith((served.url, "blob:", "data:"))
         }
-        - ALREADY_OFF_SITE
     )
     assert not strangers, (
-        f"the page fetched from a host it did not use before: {strangers}. "
-        "The widget is vendored into this site's own static folder precisely "
-        "so that a visitor to a login form makes no request to a CDN"
+        f"the page fetched from somewhere else: {strangers}. Everything a "
+        "visitor to a login form needs is served from this site, and that is "
+        "the whole claim the vendored widget and the vendored font make"
     )
